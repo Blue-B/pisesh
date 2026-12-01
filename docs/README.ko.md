@@ -141,7 +141,7 @@ pisesh --help
 | 너비 계산           | UAX #11 East Asian Width 범위, ~10줄짜리 인라인 체크로 압축                                     |
 | Pi 익스텐션         | `ui.custom`, `tui.stop`, `ctx.switchSession()`을 사용하는 TS 팩토리                            |
 | 저장소              | JSON 파일 2개: `~/.pi/agent/favorites.json` (별표 id) + `~/.pi/agent/pisesh-meta.json` (세션별 제목 / cwd 오버라이드) |
-| 세션 탐색           | `~/.pi/agent/sessions/<projectSlug>/*.jsonl` 직접 파일시스템 스캔, 첫 96 KB 만 파싱              |
+| 세션 탐색           | `~/.pi/agent/sessions/<projectSlug>/*.jsonl` 직접 파일시스템 스캔, 첫 사용자 프롬프트까지(최대 2 MB) |
 | 프로세스 모델       | `/sesh`는 선택 결과로 현재 런타임 전환, 독립 실행은 새 `pi` 프로세스 시작                       |
 | 재개 설정           | `Enter`는 현재 기본값, `o`는 세션에 기록된 모델과 thinking 사용                                |
 

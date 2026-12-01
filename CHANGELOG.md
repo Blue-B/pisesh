@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.1] - 2026-12-01
+
+### Fixed
+- Show the first prompt for sessions that begin with a large system message. The list used to read only the first 96 KB, so those sessions appeared as `(no prompt)`. It now reads until the first user prompt (up to 2 MB).
+- Ignore leading injected blocks such as `<system-reminder>` when picking the first prompt.
+
 ## [0.3.0] - 2026-08-22
 
 ### Changed

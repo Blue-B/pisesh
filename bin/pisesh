@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawn } = require('child_process');
+const { StringDecoder } = require('string_decoder');
 const readline = require('readline');
 
 // ── Paths ─────────────────────────────────────────────
@@ -187,41 +188,50 @@ function shortCwd(cwd, max = 18) {
 }
 
 // ── Scan sessions ─────────────────────────────────────
-function readSessionMeta(file) {
-  // Read up to 96 KB to find session line + first user prompt
-  let buf;
-  try {
-    const fd = fs.openSync(file, 'r');
-    const tmp = Buffer.alloc(96 * 1024);
-    const n = fs.readSync(fd, tmp, 0, tmp.length, 0);
-    fs.closeSync(fd);
-    buf = tmp.slice(0, n).toString('utf8');
-  } catch { return null; }
+const META_SCAN_CAP = 2 * 1024 * 1024;
+// Leading injected blocks such as <system-reminder>...</system-reminder> are not the user's words.
+const LEADING_TAG_BLOCK = /^\s*<([\w-]+)[^>]*>[\s\S]*?<\/\1>/;
 
-  const lines = buf.split('\n');
+function readSessionMeta(file) {
+  let fd;
+  try { fd = fs.openSync(file, 'r'); } catch { return null; }
+  const decoder = new StringDecoder('utf8');
+  const chunk = Buffer.alloc(64 * 1024);
   let session = null;
   let firstPrompt = '';
-  for (const line of lines) {
-    if (!line.trim()) continue;
-    let obj;
-    try { obj = JSON.parse(line); }
-    catch { continue; } // truncated last line is fine
-
-    if (!session && obj.type === 'session') session = obj;
-
-    if (!firstPrompt && obj.type === 'message' && obj.message && obj.message.role === 'user') {
-      const content = obj.message.content;
-      let text = '';
-      if (Array.isArray(content)) {
-        for (const c of content) {
-          if (c && c.type === 'text' && c.text) { text = c.text; break; }
-        }
-      } else if (typeof content === 'string') text = content;
-      if (text.trim()) firstPrompt = text.trim();
+  let rest = '';
+  let scanned = 0;
+  try {
+    // Stop at the first real user prompt. shortcut: gives up after 2MB, raise META_SCAN_CAP if a session opens with a longer preamble.
+    while (!firstPrompt && scanned < META_SCAN_CAP) {
+      const n = fs.readSync(fd, chunk, 0, chunk.length, scanned);
+      if (n <= 0) break;
+      scanned += n;
+      rest += decoder.write(chunk.subarray(0, n));
+      const lines = rest.split('\n');
+      rest = lines.pop();
+      for (const line of lines) {
+        // Cheap prefilter: skip the huge system/assistant lines without parsing them.
+        const head = line.slice(0, 400);
+        const isSession = !session && head.includes('"type":"session"');
+        if (!isSession && !head.includes('"role":"user"')) continue;
+        let obj;
+        try { obj = JSON.parse(line); } catch { continue; }
+        if (isSession && obj.type === 'session') { session = obj; continue; }
+        if (obj.type !== 'message' || !obj.message || obj.message.role !== 'user') continue;
+        const content = obj.message.content;
+        let text = '';
+        if (Array.isArray(content)) {
+          for (const c of content) {
+            if (c && c.type === 'text' && c.text) { text = c.text; break; }
+          }
+        } else if (typeof content === 'string') text = content;
+        text = text.trim();
+        for (let m; (m = LEADING_TAG_BLOCK.exec(text)); ) text = text.slice(m[0].length).trim();
+        if (text) { firstPrompt = text; break; }
+      }
     }
-
-    if (session && firstPrompt) break;
-  }
+  } catch { return null; } finally { fs.closeSync(fd); }
   if (!session) return null;
   session.firstPrompt = firstPrompt;
   return session;
@@ -1009,7 +1019,7 @@ function renderDetails() {
   out += row('size', fmtSize(s.size));
   out += row('file', s.file, A.gry);
   out += '\n ' + A.D + 'first prompt:' + A.R + '\n';
-  const prompt = s.prompt || '(no user prompt found in first 96KB)';
+  const prompt = s.prompt || '(no user prompt found)';
   const wrapped = wrap(prompt, W - 4);
   for (const line of wrapped) out += '   ' + line + '\n';
 
@@ -1731,6 +1741,7 @@ else module.exports = {
   parseModelEntries,
   parseModelList,
   piAgentEnv,
+  readSessionMeta,
   takeGenerationBatch,
   titleGenerationArgs,
   titleGenerationBlocker,
